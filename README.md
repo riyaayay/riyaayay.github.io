@@ -1,6 +1,14 @@
 # riyaayay.github.io
 
-Riya Rathod's personal portfolio — React + Vite + Tailwind CSS + Framer Motion.
+Riya Rathod's portfolio — React, Vite, Tailwind CSS, Lenis, and GSAP (ScrollTrigger + Flip).
+
+## What was added
+
+- **Abyssal editorial aesthetic & typography** (`index.html`, `tailwind.config.js`, `src/index.css`): Matte `#050507` primary background, `#0C0C10` elevated obsidian surfaces with 1px hairline borders (`rgba(242, 239, 233, 0.11)`), `#F2EFE9` warm bone text, `#8E8A84` warm ash secondary text, and `#E58AA5` rose accent; `Newsreader` display headings, `Plus Jakarta Sans` body copy, and `IBM Plex Mono` (`tabular-nums`) for metrics, indices, and dates.
+- **Hero jellyfish video backdrop** (`src/components/BackgroundVideo.jsx`): Persistent full-page `/media/hero-loop.mp4` (`fixed inset-0 z-0`, `object-[72%_center]`, `opacity-50`, `mix-blend-lighten`) with a soft radial CSS mask behind all sections, pausing when the tab is hidden or `prefers-reduced-motion: reduce` is enabled.
+- **Smooth scrolling** (`src/components/SmoothScroll.jsx`): Lenis synced to GSAP ScrollTrigger (bypassed automatically under `prefers-reduced-motion`).
+- **Single-file typed content model** (`src/data.js`): JSDoc-typed data store covering Hero, About, Education, Experience, all 25 projects across 6 categories (plus Featured 4), 6 skill groups, Achievements, Certifications, Languages, and Contact links.
+- **Interactive project rail & drawer** (`src/components/Projects.jsx`, `src/components/ProjectCard.jsx`, `src/components/ProjectDrawer.jsx`): Single unified horizontal card rail defaulting to `Featured (4)` with a single-row scrollable filter bar (`Featured`, `All`, plus all 6 tracks), right-edge fade mask, ScrollTrigger deck-to-rail deal and `gsap/Flip` physical re-sorting, uniform `310px` cards, pointer drag, arrow navigation, and a right-side slide-over detail drawer with Prev/Next stepping.
 
 ## Run locally
 
@@ -13,12 +21,9 @@ Opens at `http://localhost:5173`.
 
 ## Edit content
 
-All real content — name, links, experience, projects, achievements — lives in
-`src/data.js`. Edit that file; you shouldn't need to touch the components in
-`src/components/` for text/link changes.
+All personal info, education, experience, skills, achievements, certifications, and projects live in `src/data.js`. Edit that file to update text, metrics, or links without changing components.
 
-Add your resume PDF at `public/resume.pdf` so the "Resume" button in the hero
-works (it links to `/resume.pdf`).
+Resume PDF lives at `public/Riya_Rathod_Resume.pdf` (served at `/Riya_Rathod_Resume.pdf`), and the hero video loop lives at `public/media/hero-loop.mp4`.
 
 ## Build
 
@@ -26,42 +31,27 @@ works (it links to `/resume.pdf`).
 npm run build
 ```
 
-Outputs a static site to `dist/`.
+Outputs a static site to `dist/`. You can preview the production build locally with:
+
+```bash
+npm run preview
+```
 
 ## Deploy to GitHub Pages
 
-This repo is a **user site** (`riyaayay.github.io`), which GitHub Pages serves
-from the root domain, so `vite.config.js` is already set with `base: "/"`.
+This repo is a **user site** (`riyaayay.github.io`), served from the domain root (`base: "/"` in `vite.config.js`).
 
-You have two options — pick one:
+### Option A: GitHub Actions (already configured)
 
-### Option A: GitHub Actions (recommended, already set up)
+`.github/workflows/deploy.yml` runs `npm ci` and `npm run build` on pushes to `main` and deploys `./dist` to GitHub Pages.
 
-A workflow at `.github/workflows/deploy.yml` builds and deploys automatically
-on every push to `main`. One-time setup:
-
-1. Push this repo to `github.com/riyaayay/riyaayay.github.io`.
-2. In the repo, go to **Settings → Pages** and set **Source** to
-   **GitHub Actions**.
-3. Push to `main` — the site builds and deploys automatically. Check the
-   **Actions** tab for progress.
+1. In the GitHub repository, go to **Settings → Pages** and set **Source** to **GitHub Actions**.
+2. Push to `main` — check the **Actions** tab for build and deploy status.
 
 ### Option B: `gh-pages` package (manual deploy)
-
-Already included as a dev dependency and wired up as an npm script:
 
 ```bash
 npm run deploy
 ```
 
-This runs `vite build` and pushes the `dist/` folder to a `gh-pages` branch.
-In **Settings → Pages**, set **Source** to **Deploy from a branch** and pick
-the `gh-pages` branch.
-
-## Notes
-
-- Light/dark mode is a simple class toggle (`dark` class on `<html>`) with the
-  choice remembered in `localStorage`, defaulting to the visitor's OS
-  preference on first visit.
-- `public/og-image.svg` and `public/favicon.svg` are simple placeholder
-  graphics in the same pastel palette — swap them for your own art anytime.
+Builds `dist/` and pushes it to the `gh-pages` branch.

@@ -3,8 +3,9 @@
 @tailwind utilities;
 
 html {
-  scroll-behavior: smooth;
   scroll-padding-top: 5rem;
+  background-color: #050507;
+  color: #F2EFE9;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -22,16 +23,33 @@ html {
 }
 
 body {
-  @apply bg-cream text-ink dark:bg-nightbg dark:text-[#EDE9F5] font-body antialiased transition-colors duration-300;
+  background-color: #050507;
+  color: #F2EFE9;
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-::selection {
-  background-color: #C9C2E8;
-  color: #2E2A35;
+h1,
+h2 {
+  font-family: "Newsreader", Georgia, serif;
+  letter-spacing: -0.025em;
+}
+
+.font-mono {
+  font-variant-numeric: tabular-nums;
 }
 
 :focus-visible {
-  outline: 2px solid #7C6A9C;
+  outline: 2px solid #E58AA5;
   outline-offset: 3px;
-  border-radius: 4px;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

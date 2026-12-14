@@ -1,89 +1,467 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { motion } from "framer-motion";
-import { projects } from "../data.js";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { Flip } from "gsap/Flip";
+import { projectCategories, projects } from "../data.js";
+import ProjectCard from "./ProjectCard.jsx";
+import ProjectDrawer from "./ProjectDrawer.jsx";
 
-const spanClasses = {
-  lg: "md:col-span-2 md:row-span-2",
-  md: "md:col-span-1 md:row-span-1",
-  sm: "md:col-span-1 md:row-span-1",
+gsap.registerPlugin(ScrollTrigger, Flip);
+
+const DEAL_ROTATIONS = [-3, 2.5, -1.5, 2];
+const RAIL_RIGHT_FADE =
+  "linear-gradient(to right, #000 88%, transparent 100%)";
+
+const SHORT_CATEGORY_LABELS = {
+  agents: "AI & Agents",
+  voice: "Voice & Multilingual",
+  ml: "ML & Data",
+  backend: "Backend & Systems",
+  fullstack: "Full-Stack",
+  opensource: "Open Source",
 };
 
-export default function Projects() {
+function prefersReducedMotion() {
   return (
-    <section id="projects" className="py-24 px-5 sm:px-8">
-      <div className="max-w-5xl mx-auto">
-        <motion.h2
-          initial={{ opacity: 0, y: 12 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.6 }}
-          transition={{ duration: 0.5 }}
-          className="font-display font-bold text-3xl text-ink dark:text-[#EDE9F5] mb-12"
-        >
-          Projects
-        </motion.h2>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 md:grid-rows-2 gap-6 md:auto-rows-[1fr]">
-          {projects.map((project, i) => (
-            <ProjectCard key={project.id} project={project} index={i} className={spanClasses[project.size]} />
-          ))}
-        </div>
-      </div>
-    </section>
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
 }
 
-function ProjectCard({ project, index, className }) {
+export default function Projects({ activeCategory, onCategoryChange }) {
+  const railRef = useRef(null);
+  const flipStateRef = useRef(null);
+  const hasDealtRef = useRef(false);
+  const dragStateRef = useRef({
+    active: false,
+    startX: 0,
+    scrollLeft: 0,
+    moved: false,
+  });
+  const lastTriggerRef = useRef(null);
+
+  const [isDragging, setIsDragging] = useState(false);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(true);
+  const [selectedProjectId, setSelectedProjectId] = useState(null);
+
+  const categoryMap = useMemo(() => {
+    const map = {};
+    projectCategories.forEach((cat) => {
+      map[cat.id] = cat;
+    });
+    return map;
+  }, []);
+
+  const featuredCount = useMemo(
+    () => projects.filter((p) => p.featured).length,
+    []
+  );
+
+  const filteredProjects = useMemo(() => {
+    if (activeCategory === "featured") {
+      return projects.filter((p) => p.featured);
+    }
+    if (activeCategory === "all") return projects;
+    return projects.filter((p) => p.category === activeCategory);
+  }, [activeCategory]);
+
+  const activeDescription = useMemo(() => {
+    if (activeCategory === "featured") {
+      return "Four highlighted builds across verified RAG, large-scale entity resolution, agent spend control, and automation.";
+    }
+    if (activeCategory === "all") {
+      return "All 25 builds across six engineering tracks — drag, swipe, or use the arrow buttons to browse.";
+    }
+    return categoryMap[activeCategory]?.description ?? "";
+  }, [activeCategory, categoryMap]);
+
+  const updateScrollBounds = useCallback(() => {
+    const el = railRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(maxScroll - el.scrollLeft > 4);
+  }, []);
+
+  // Initial deck-to-rail deal on first viewport entry (ScrollTrigger once)
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    if (!rail || prefersReducedMotion() || hasDealtRef.current) return undefined;
+
+    const ctx = gsap.context(() => {
+      const cards = gsap.utils.toArray(".project-card", rail);
+      if (!cards.length) return;
+
+      const firstLeft = cards[0].offsetLeft;
+      const visibleCards = cards.filter(
+        (el) => el.offsetLeft - firstLeft < rail.clientWidth + 240
+      );
+      if (!visibleCards.length) return;
+
+      gsap.fromTo(
+        visibleCards,
+        {
+          x: (_, el) => firstLeft - el.offsetLeft,
+          rotation: (i) => DEAL_ROTATIONS[i % DEAL_ROTATIONS.length],
+          scale: 0.97,
+        },
+        {
+          x: 0,
+          rotation: 0,
+          scale: 1,
+          duration: 0.55,
+          ease: "power3.out",
+          stagger: 0.045,
+          clearProps: "transform",
+          scrollTrigger: {
+            trigger: rail,
+            start: "top 86%",
+            once: true,
+            onEnter: () => {
+              hasDealtRef.current = true;
+            },
+          },
+        }
+      );
+    }, railRef);
+
+    return () => ctx.revert();
+  }, []);
+
+  // Physical card re-sort via gsap/Flip when category filter changes
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    const state = flipStateRef.current;
+    flipStateRef.current = null;
+
+    if (!rail) return undefined;
+
+    const reduced = prefersReducedMotion();
+    rail.scrollTo({ left: 0, behavior: reduced ? "auto" : "smooth" });
+
+    if (reduced || !state) {
+      const timer = window.setTimeout(updateScrollBounds, 60);
+      return () => window.clearTimeout(timer);
+    }
+
+    const ctx = gsap.context(() => {
+      rail.classList.remove("snap-x", "snap-mandatory");
+
+      Flip.from(state, {
+        targets: ".project-card",
+        duration: 0.45,
+        ease: "power3.out",
+        stagger: 0.03,
+        absolute: true,
+        onEnter: (elements) =>
+          gsap.fromTo(
+            elements,
+            { opacity: 0, x: 36, rotation: 2.5 },
+            {
+              opacity: 1,
+              x: 0,
+              rotation: 0,
+              duration: 0.4,
+              ease: "power3.out",
+              stagger: 0.035,
+              clearProps: "transform,opacity",
+            }
+          ),
+        onLeave: (elements) =>
+          gsap.to(elements, {
+            opacity: 0,
+            y: -12,
+            scale: 0.96,
+            duration: 0.22,
+            ease: "power2.in",
+          }),
+        onComplete: () => {
+          rail.classList.add("snap-x", "snap-mandatory");
+          updateScrollBounds();
+        },
+      });
+    }, railRef);
+
+    return () => {
+      rail.classList.add("snap-x", "snap-mandatory");
+      ctx.revert();
+    };
+  }, [activeCategory, updateScrollBounds]);
+
+  useEffect(() => {
+    updateScrollBounds();
+    window.addEventListener("resize", updateScrollBounds, { passive: true });
+    return () => window.removeEventListener("resize", updateScrollBounds);
+  }, [filteredProjects.length, updateScrollBounds]);
+
+  const handleCategorySelect = (nextCategory) => {
+    if (nextCategory === activeCategory) return;
+    if (!prefersReducedMotion() && railRef.current) {
+      const currentCards = railRef.current.querySelectorAll(".project-card");
+      if (currentCards.length > 0) {
+        flipStateRef.current = Flip.getState(currentCards);
+      }
+      hasDealtRef.current = true;
+    }
+    onCategoryChange(nextCategory);
+  };
+
+  const scrollByStep = (direction) => {
+    const el = railRef.current;
+    if (!el) return;
+    const step = window.innerWidth >= 640 ? 390 : 360;
+    el.scrollBy({
+      left: direction * step,
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+    });
+  };
+
+  const handlePointerDown = (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    const el = railRef.current;
+    if (!el) return;
+    dragStateRef.current = {
+      active: true,
+      startX: e.clientX,
+      scrollLeft: el.scrollLeft,
+      moved: false,
+    };
+    setIsDragging(true);
+  };
+
+  const handlePointerMove = (e) => {
+    const state = dragStateRef.current;
+    if (!state.active) return;
+    const el = railRef.current;
+    if (!el) return;
+    const dx = e.clientX - state.startX;
+    if (Math.abs(dx) > 5) {
+      state.moved = true;
+    }
+    if (state.moved) {
+      el.scrollLeft = state.scrollLeft - dx;
+    }
+  };
+
+  const endDrag = () => {
+    if (!dragStateRef.current.active) return;
+    dragStateRef.current.active = false;
+    setIsDragging(false);
+    window.setTimeout(() => {
+      dragStateRef.current.moved = false;
+    }, 0);
+  };
+
+  const handleRailKeyDown = (e) => {
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      scrollByStep(-1);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      scrollByStep(1);
+    }
+  };
+
+  const handleSelectProject = (project, triggerEl) => {
+    if (dragStateRef.current.moved) return;
+    lastTriggerRef.current = triggerEl ?? null;
+    setSelectedProjectId(project.id);
+  };
+
+  const handleCloseDrawer = useCallback(() => {
+    setSelectedProjectId(null);
+    const trigger = lastTriggerRef.current;
+    if (trigger && typeof trigger.focus === "function") {
+      window.setTimeout(() => trigger.focus(), 10);
+    }
+  }, []);
+
+  const selectedIndex = useMemo(
+    () => filteredProjects.findIndex((p) => p.id === selectedProjectId),
+    [filteredProjects, selectedProjectId]
+  );
+
+  const selectedProject =
+    selectedIndex >= 0 ? filteredProjects[selectedIndex] : null;
+
+  const handlePrevProject = useCallback(() => {
+    if (selectedIndex > 0) {
+      setSelectedProjectId(filteredProjects[selectedIndex - 1].id);
+    }
+  }, [filteredProjects, selectedIndex]);
+
+  const handleNextProject = useCallback(() => {
+    if (selectedIndex >= 0 && selectedIndex < filteredProjects.length - 1) {
+      setSelectedProjectId(filteredProjects[selectedIndex + 1].id);
+    }
+  }, [filteredProjects, selectedIndex]);
+
   return (
-    <motion.article
-      initial={{ opacity: 0, y: 16 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.3 }}
-      transition={{ duration: 0.5, delay: index * 0.08 }}
-      whileHover={{ y: -4 }}
-      className={`group relative flex flex-col justify-between rounded-xl2 border border-ink/10 dark:border-white/10 bg-white/70 dark:bg-nightcard/70 p-6 sm:p-7 shadow-sm hover:shadow-md transition-shadow ${className}`}
-    >
-      <div>
-        <h3 className="font-display font-semibold text-xl text-ink dark:text-[#EDE9F5]">
-          {project.name}
-        </h3>
-        <p className="mt-1.5 text-ink/70 dark:text-[#EDE9F5]/70">{project.tagline}</p>
+    <section id="projects" className="relative z-10 py-24 px-5 sm:px-8">
+      <div className="max-w-5xl mx-auto">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.35 }}
+          transition={{ duration: 0.45 }}
+          className="mb-8"
+        >
+          <h2 className="font-display font-normal text-3xl sm:text-4xl tracking-[-0.025em] text-bone">
+            Projects
+          </h2>
+          <p className="mt-2 text-sm text-ash max-w-2xl">
+            Select any card to inspect full architecture notes, benchmarks, and scope caveats in the detail drawer.
+          </p>
+        </motion.div>
 
-        <p className="mt-4 text-sm leading-relaxed text-ink/65 dark:text-[#EDE9F5]/65 max-w-md opacity-0 max-h-0 group-hover:opacity-100 group-hover:max-h-40 group-focus-within:opacity-100 group-focus-within:max-h-40 transition-all duration-300 overflow-hidden">
-          {project.description}
-        </p>
-      </div>
-
-      <div className="mt-5 flex items-end justify-between gap-4">
-        <div className="flex flex-wrap gap-2 opacity-70 group-hover:opacity-100 transition-opacity">
-          {project.stack.map((s) => (
-            <span
-              key={s}
-              className="text-xs px-2.5 py-1 rounded-full bg-blush/40 dark:bg-blush-dark/40 text-ink/70 dark:text-[#EDE9F5]/80"
+        {/* Single-row scrollable filter tabs + right-aligned navigation arrows */}
+        <div className="flex items-center justify-between gap-4 mb-4">
+          <div
+            className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar min-w-0 py-1"
+            role="group"
+            aria-label="Filter projects by category"
+          >
+            <button
+              type="button"
+              aria-pressed={activeCategory === "featured"}
+              onClick={() => handleCategorySelect("featured")}
+              className={`shrink-0 whitespace-nowrap text-xs sm:text-sm px-3.5 py-1.5 rounded-full border transition-colors ${
+                activeCategory === "featured"
+                  ? "border-rose/70 bg-rose-tint text-bone"
+                  : "border-bone/[0.11] text-ash hover:text-bone hover:border-rose/40"
+              }`}
             >
-              {s}
-            </span>
-          ))}
+              Featured <span className="font-mono">({featuredCount})</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={activeCategory === "all"}
+              onClick={() => handleCategorySelect("all")}
+              className={`shrink-0 whitespace-nowrap text-xs sm:text-sm px-3.5 py-1.5 rounded-full border transition-colors ${
+                activeCategory === "all"
+                  ? "border-rose/70 bg-rose-tint text-bone"
+                  : "border-bone/[0.11] text-ash hover:text-bone hover:border-rose/40"
+              }`}
+            >
+              All <span className="font-mono">({projects.length})</span>
+            </button>
+
+            {projectCategories.map((cat) => {
+              const count = projects.filter((p) => p.category === cat.id).length;
+              const selected = activeCategory === cat.id;
+              const label = SHORT_CATEGORY_LABELS[cat.id] ?? cat.label;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => handleCategorySelect(cat.id)}
+                  className={`shrink-0 whitespace-nowrap text-xs sm:text-sm px-3.5 py-1.5 rounded-full border transition-colors ${
+                    selected
+                      ? "border-rose/70 bg-rose-tint text-bone"
+                      : "border-bone/[0.11] text-ash hover:text-bone hover:border-rose/40"
+                  }`}
+                >
+                  {label} <span className="font-mono">({count})</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Circular Prev / Next rail buttons */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => scrollByStep(-1)}
+              disabled={!canScrollLeft}
+              aria-label="Scroll projects left"
+              className="w-9 h-9 flex items-center justify-center rounded-full border border-bone/[0.15] bg-obsidian text-bone disabled:opacity-30 disabled:cursor-not-allowed hover:border-rose/50 transition-colors"
+            >
+              ←
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollByStep(1)}
+              disabled={!canScrollRight}
+              aria-label="Scroll projects right"
+              className="w-9 h-9 flex items-center justify-center rounded-full border border-bone/[0.15] bg-obsidian text-bone disabled:opacity-30 disabled:cursor-not-allowed hover:border-rose/50 transition-colors"
+            >
+              →
+            </button>
+          </div>
         </div>
 
-        <a
-          href={project.github}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={`View ${project.name} on GitHub`}
-          className="shrink-0 w-8 h-8 flex items-center justify-center rounded-full bg-lavender/50 dark:bg-lavender-dark/50 opacity-70 group-hover:opacity-100 group-focus-within:opacity-100 hover:!bg-plum transition-all"
+        {/* Active category subtitle */}
+        <p className="text-xs sm:text-sm text-ash mb-5">
+          {activeDescription}
+        </p>
+
+        {/* Single horizontal card rail with subtle right-edge fade */}
+        <div
+          style={{
+            maskImage: canScrollRight ? RAIL_RIGHT_FADE : "none",
+            WebkitMaskImage: canScrollRight ? RAIL_RIGHT_FADE : "none",
+          }}
         >
-          <svg
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            className="text-ink/70 dark:text-[#EDE9F5]/80 group-hover:[&_path]:fill-white transition-colors"
+          <div
+            ref={railRef}
+            tabIndex={0}
+            aria-label="Projects horizontal rail"
+            onScroll={updateScrollBounds}
+            onKeyDown={handleRailKeyDown}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onPointerLeave={endDrag}
+            className={`relative flex gap-5 overflow-x-auto no-scrollbar pb-4 pt-3 pr-12 ${
+              isDragging ? "cursor-grabbing snap-none" : "cursor-grab snap-x snap-mandatory"
+            }`}
           >
-            <path
-              d="M12 2a10 10 0 00-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.46-1.16-1.11-1.47-1.11-1.47-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.56-1.11-4.56-4.95 0-1.1.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 015 0c1.91-1.3 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.69 0 3.85-2.34 4.7-4.57 4.94.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0012 2z"
-              fill="currentColor"
-            />
-          </svg>
-        </a>
+            {filteredProjects.map((project, index) => (
+              <ProjectCard
+                key={project.id}
+                project={project}
+                index={index}
+                total={filteredProjects.length}
+                categoryLabel={
+                  SHORT_CATEGORY_LABELS[project.category] ??
+                  categoryMap[project.category]?.label ??
+                  ""
+                }
+                onSelect={handleSelectProject}
+              />
+            ))}
+          </div>
+        </div>
       </div>
-    </motion.article>
+
+      {/* Slide-over detail drawer */}
+      <ProjectDrawer
+        project={selectedProject}
+        categoryLabel={
+          selectedProject ? categoryMap[selectedProject.category]?.label ?? "" : ""
+        }
+        index={selectedIndex}
+        total={filteredProjects.length}
+        onClose={handleCloseDrawer}
+        onPrev={handlePrevProject}
+        onNext={handleNextProject}
+        hasPrev={selectedIndex > 0}
+        hasNext={
+          selectedIndex >= 0 && selectedIndex < filteredProjects.length - 1
+        }
+      />
+    </section>
   );
 }
